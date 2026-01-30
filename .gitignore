@@ -101,6 +101,7 @@ AGENTS.md
 
 # Local data directory
 data/
+tasks
 .issues
 
 # pnpm

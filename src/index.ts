@@ -3,6 +3,7 @@ import tools from './tools/index.js';
 import { ResponseFormat, createResponseFormat, ResponseFormats } from './response-format.js';
 import { callResponsesApiAgent } from './providers/openai/responses-api-agent.js';
 import { callGeminiAgent } from './providers/google/gemini-agent.js';
+import { callClaudeAgent } from './providers/anthropic/claude-agent.js';
 import { Thread } from "./thread.js";
 import { callAgent } from './call-agent.js';
 
@@ -14,6 +15,7 @@ export {
   ResponseFormats,
   callResponsesApiAgent,
   callGeminiAgent,
+  callClaudeAgent,
   callAgent,
   Thread
 };

@@ -6,9 +6,7 @@ import type { Usage } from "../../types/usage.js";
 import { logTimed, NOOP_LOGGER } from "../../utils/logging.js";
 import { Clock, createDefaultClock } from "../../utils/timing.js";
 
-import { setupMcpClientsAndTools } from "../../utils/mcp/setup-mcp-tools.js";
 import {
-  McpToolCatalog,
   type OpenAiTool,
   type GeminiTool,
 } from "../../utils/mcp/mcp-tool-catalog.js";
@@ -18,9 +16,7 @@ import {
   type LocalToolHandler,
   type NormalizedToolCall,
 } from "../../utils/tools/execute-tool-calls.js";
-import {
-  normalizeLocalTools,
-} from "../../utils/tools/normalize-local-tools.js";
+import { prepareAgentTools } from "../../utils/tools/prepare-agent-tools.js";
 
 import { sanitizeJsonSchema } from "./sanitizeJsonSchema.js";
 
@@ -1184,11 +1180,10 @@ export async function callGeminiAgent(options: AgentCallOptions): Promise<{
   const temperature = config?.temperature ?? undefined;
   const truncation = config?.truncation ?? undefined;
 
-  const normalizedLocalTools = normalizeLocalTools(localTools);
-
   let mcpClients: any[] = [];
   let toolNameToClient = new Map<string, any>();
   let openAiTools: OpenAiTool[] = [];
+  let localToolHandlers: Map<string, LocalToolHandler> | undefined;
 
   const usage: Usage = {
     inputTokens: 0,
@@ -1201,44 +1196,24 @@ export async function callGeminiAgent(options: AgentCallOptions): Promise<{
 
   try {
     // 1) MCP 接続＆ツール収集
-    const setup = await setupMcpClientsAndTools({
+    const prepared = await prepareAgentTools({
       mcpServers,
+      localTools,
       clientName: "local-mcp-gemini-client",
       clientVersion: "1.0.0",
     });
 
-    mcpClients = setup.mcpClients;
-    toolNameToClient = setup.toolNameToClient;
-
-    // MCP tools -> OpenAiTool（中立形）
-    openAiTools = new McpToolCatalog(setup.mcpTools).toOpenAiTools();
-
-    // 追加の local tools を検査して合成
-    if (normalizedLocalTools) {
-      const seenLocalToolNames = new Set<string>();
-
-      for (const tool of normalizedLocalTools.tools) {
-        if (toolNameToClient.has(tool.name)) {
-          throw new Error(`Tool name collision between MCP and local tools: ${tool.name}`);
-        }
-        if (seenLocalToolNames.has(tool.name)) {
-          throw new Error(`Duplicate local tool name: ${tool.name}`);
-        }
-        if (!normalizedLocalTools.handlers.has(tool.name)) {
-          throw new Error(`Missing local tool handler: ${tool.name}`);
-        }
-        seenLocalToolNames.add(tool.name);
-      }
-
-      openAiTools.push(...normalizedLocalTools.tools);
-    }
+    mcpClients = prepared.mcpClients;
+    toolNameToClient = prepared.toolNameToClient;
+    openAiTools = prepared.openAiTools;
+    localToolHandlers = prepared.localToolHandlers;
 
     // 2) LLM + tool calling loop
     lastResponse = await runToolCallingLoop({
       baseInput,
       openAiTools,
       toolNameToClient,
-      localToolHandlers: normalizedLocalTools?.handlers,
+      localToolHandlers,
       usage,
       model,
       apiKey: resolvedApiKey,

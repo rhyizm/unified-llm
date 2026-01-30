@@ -8,20 +8,13 @@ import type { Usage } from "../../types/usage.js";
 import { logTimed, NOOP_LOGGER } from "../../utils/logging.js";
 import { Clock, createDefaultClock } from "../../utils/timing.js";
 
-import { setupMcpClientsAndTools } from "../../utils/mcp/setup-mcp-tools.js";
-import {
-  McpToolCatalog,
-  type OpenAiTool,
-} from "../../utils/mcp/mcp-tool-catalog.js";
-
+import type { OpenAiTool } from "../../utils/mcp/mcp-tool-catalog.js";
 import {
   executeToolCalls,
   type LocalToolHandler,
   type NormalizedToolCall,
 } from "../../utils/tools/execute-tool-calls.js";
-import {
-  normalizeLocalTools,
-} from "../../utils/tools/normalize-local-tools.js";
+import { prepareAgentTools } from "../../utils/tools/prepare-agent-tools.js";
 
 // ---------------------------------------------------------
 // Responses API を叩くヘルパー（OpenAI固有）
@@ -466,11 +459,10 @@ export async function callResponsesApiAgent(options: AgentCallOptions): Promise<
   const temperature = config?.temperature ?? undefined;
   const truncation = config?.truncation ?? undefined;
 
-  const normalizedLocalTools = normalizeLocalTools(localTools);
-
   let mcpClients: any[] = [];
   let toolNameToClient = new Map<string, any>();
   let openAiTools: OpenAiTool[] = [];
+  let localToolHandlers: Map<string, LocalToolHandler> | undefined;
 
   const usage: Usage = {
     inputTokens: 0,
@@ -485,37 +477,17 @@ export async function callResponsesApiAgent(options: AgentCallOptions): Promise<
     // ---------------------------------------------------------
     // 1) MCP 接続＆ツール収集
     // ---------------------------------------------------------
-    const setup = await setupMcpClientsAndTools({
+    const prepared = await prepareAgentTools({
       mcpServers,
+      localTools,
       clientName: "local-mcp-responses-client",
       clientVersion: "1.0.0",
     });
 
-    mcpClients = setup.mcpClients;
-    toolNameToClient = setup.toolNameToClient;
-
-    openAiTools = new McpToolCatalog(setup.mcpTools).toOpenAiTools();
-
-    if (normalizedLocalTools) {
-      const seenLocalToolNames = new Set<string>();
-
-      for (const tool of normalizedLocalTools.tools) {
-        if (toolNameToClient.has(tool.name)) {
-          throw new Error(
-            `Tool name collision between MCP and local tools: ${tool.name}`,
-          );
-        }
-        if (seenLocalToolNames.has(tool.name)) {
-          throw new Error(`Duplicate local tool name: ${tool.name}`);
-        }
-        if (!normalizedLocalTools.handlers.has(tool.name)) {
-          throw new Error(`Missing local tool handler: ${tool.name}`);
-        }
-        seenLocalToolNames.add(tool.name);
-      }
-
-      openAiTools.push(...normalizedLocalTools.tools);
-    }
+    mcpClients = prepared.mcpClients;
+    toolNameToClient = prepared.toolNameToClient;
+    openAiTools = prepared.openAiTools;
+    localToolHandlers = prepared.localToolHandlers;
 
     // ---------------------------------------------------------
     // 2) LLM with Tool Call ループ呼び出し
@@ -524,7 +496,7 @@ export async function callResponsesApiAgent(options: AgentCallOptions): Promise<
       baseInput,
       openAiTools,
       toolNameToClient,
-      localToolHandlers: normalizedLocalTools?.handlers,
+      localToolHandlers,
       usage,
       model,
       apiKey: resolvedApiKey,

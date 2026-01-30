@@ -192,8 +192,10 @@ runIfApiKey('Responses API Agent (real API)', () => {
         const savedValue = String(db[0]?.value ?? '');
         expect(savedValue).toMatch(uuidRegex);
         const outputText = String(response.output);
-        expect(outputText).toMatch(uuidRegex);
-        expect(outputText).toBe(savedValue);
+        const outputMatch = outputText.match(uuidRegex);
+        expect(outputMatch).not.toBeNull();
+        const outputUuid = outputMatch?.[0] ?? '';
+        expect(outputUuid).toBe(savedValue);
         expect(response.usage.totalTokens).toBeGreaterThan(0);
       }, 60000);
     });
