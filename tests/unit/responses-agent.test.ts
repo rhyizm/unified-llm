@@ -225,6 +225,45 @@ describe('callResponsesApiAgent (json responses)', () => {
     });
   });
 
+  it('surfaces MCP tool errors instead of masking them', async () => {
+    const mcpTool = createMcpTool('mcp_tool');
+    const mcpClient = {
+      callTool: vi.fn(async () => ({
+        content: [{ type: 'text', text: 'Error: Browser is already in use' }],
+        isError: true,
+      })),
+      close: vi.fn(async () => {}),
+    };
+
+    mockedSetup.mockResolvedValue({
+      mcpClients: [mcpClient],
+      mcpTools: [mcpTool],
+      toolNameToClient: new Map([['mcp_tool', mcpClient]]),
+      toolNameToServer: new Map(),
+    });
+
+    const fetchMock = setFetchSequence([
+      jsonResponse(
+        toolCallResponse([
+          { id: 'call-mcp', name: 'mcp_tool', args: { value: 'ping' } },
+        ]),
+      ),
+    ]);
+
+    await expect(
+      callResponsesApiAgent({
+        model,
+        apiKey,
+        endpoint,
+        baseInput,
+        mcpServers: [{ name: 'stub', type: 'stdio', command: 'noop' }],
+      }),
+    ).rejects.toThrow('Tool call failed');
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(mcpClient.callTool).toHaveBeenCalledTimes(1);
+  });
+
   it('handles local tools and MCP tools together', async () => {
     const mcpTool = createMcpTool('mcp_tool');
     const mcpClient = {

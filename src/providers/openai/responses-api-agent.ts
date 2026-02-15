@@ -217,6 +217,17 @@ function getOutputText(response: any): string {
     if (messageTexts.length > 0) {
       return messageTexts.join("\n");
     }
+    const functionCalls = response.output
+      .filter((item: any) => item?.type === "function_call")
+      .map((item: any) => item?.name)
+      .filter((name: any) => typeof name === "string");
+    if (functionCalls.length > 0) {
+      throw new Error(
+        `No text output found in Responses API result (pending tool calls: ${functionCalls.join(
+          ", ",
+        )}).`,
+      );
+    }
   }
 
   throw new Error("No text output found in Responses API result.");
@@ -264,6 +275,34 @@ function toNormalizedToolCalls(
       arguments: fc.arguments,
     };
   });
+}
+
+function extractToolErrorMessage(output: string): string | null {
+  try {
+    const parsed = JSON.parse(output) as any;
+    if (!parsed || typeof parsed !== "object") return null;
+    if (parsed.ok === false && parsed.error?.message) {
+      return String(parsed.error.message);
+    }
+    if (parsed.isError === true) {
+      const content = Array.isArray(parsed.content) ? parsed.content : [];
+      const textParts = content
+        .filter(
+          (item: any) => item?.type === "text" && typeof item.text === "string",
+        )
+        .map((item: any) => item.text);
+      if (textParts.length > 0) {
+        return textParts.join("\n");
+      }
+      return JSON.stringify(parsed);
+    }
+    if (parsed.error?.message) {
+      return String(parsed.error.message);
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 type TruncationOption = string;
@@ -319,7 +358,7 @@ async function runToolCallingLoop(options: {
     previous_response_id: previousResponseId,
     tools: openAiTools,
     tool_choice: "auto",
-    parallel_tool_calls: true,
+    parallel_tool_calls: false,
     ...(structuredOutput ? { text: structuredOutput } : {}),
     ...(truncation ? { truncation } : {}),
     ...(temperature !== undefined ? { temperature } : {}),
@@ -371,6 +410,10 @@ async function runToolCallingLoop(options: {
       break;
     }
 
+    if (functionCalls.length > 0) {
+      console.log(functionCalls.map((fc) => `${fc.name} (arguments: ${fc.arguments}), loop - ${loop}`).join(", "));
+    }
+
     // OpenAI固有の function_call → 中立形
     const normalizedCalls = toNormalizedToolCalls(functionCalls);
 
@@ -381,6 +424,28 @@ async function runToolCallingLoop(options: {
       localToolHandlers,
       { logger, clock },
     );
+
+    const toolErrors = normalizedResults
+      .map((result) => {
+        const message = extractToolErrorMessage(result.output);
+        if (!message) return null;
+        return {
+          name: result.name,
+          callId: result.callId,
+          message,
+        };
+      })
+      .filter(Boolean) as Array<{ name: string; callId: string; message: string }>;
+
+    if (toolErrors.length > 0) {
+      const summary = toolErrors
+        .map(
+          (err) =>
+            `${err.name} (${err.callId}): ${err.message.replace(/\s+/g, " ")}`,
+        )
+        .join(" | ");
+      throw new Error(`Tool call failed: ${summary}`);
+    }
 
     // 中立形の結果 → OpenAIの function_call_output 形式
     const apiFunctionOutputs: OpenAIFunctionCallOutputItem[] =

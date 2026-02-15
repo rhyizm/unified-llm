@@ -31,6 +31,30 @@ export type NormalizedToolCall = {
   arguments?: string | Record<string, unknown>;
 };
 
+function normalizeToolArguments(
+  call: NormalizedToolCall,
+): Record<string, unknown> {
+  const args =
+    typeof call.arguments === 'string'
+      ? safeJsonParse<Record<string, unknown>>(call.arguments, {})
+      : call.arguments ?? {};
+
+  const removeSnapshotFilename =
+    /^(1|true|yes)$/i.test(
+      String(process.env.PLAYWRIGHT_REMOVE_FILENAME_OF_BROWSER_SNAPSHOT ?? ''),
+    );
+
+  if (call.name === 'browser_snapshot' && removeSnapshotFilename) {
+    // Prevent filename-based snapshots from hiding output text.
+    if (typeof (args as Record<string, unknown>).filename === 'string') {
+      const { filename: _unused, ...rest } = args as Record<string, unknown>;
+      return rest;
+    }
+  }
+
+  return args as Record<string, unknown>;
+}
+
 /**
  * tool result の中立形（実行エンジンの返り値）
  */
@@ -69,10 +93,7 @@ export async function executeToolCalls(
       throw new Error(`Missing callId for tool call: ${call.name}`);
     }
 
-    const args =
-      typeof call.arguments === "string"
-        ? safeJsonParse<Record<string, unknown>>(call.arguments, {})
-        : call.arguments ?? {};
+    const args = normalizeToolArguments(call);
 
     try {
       const localHandler = localToolHandlers?.get(call.name);

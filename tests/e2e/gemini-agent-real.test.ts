@@ -2,12 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { callGeminiAgent } from '../../src/providers/google/gemini-agent.js';
 import type { OpenAiTool } from '../../src/utils/mcp/mcp-tool-catalog.js';
 import type { LocalToolHandler } from '../../src/utils/tools/execute-tool-calls.js';
+import type { MCPServerConfig } from '../../src/types/index.js';
+import { normalizeSnippetValue, parseJsonFromText } from '../_helpers/json.js';
 
 const apiKey = process.env.GOOGLE_API_KEY;
-const playwrightMcpServerUrl = process.env.PLAYWRIGHT_MCP_SERVER_URL;
-const mcpTestUrl = process.env.PLAYWRIGHT_MCP_TEST_URL ?? 'https://www.uuidgenerator.net/';
-const uuidRegex =
-  /[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/i;
+const mcpTestUrl = process.env.PLAYWRIGHT_MCP_TEST_URL ?? 'https://www.misclib.com/ja/';
 
 const endpoint =
   process.env.GOOGLE_GEMINI_ENDPOINT ??
@@ -29,6 +28,47 @@ const streamModes = [
     isStream: true,
   },
 ] as const;
+
+const playwrightMcpServerConfig: MCPServerConfig = {
+  name: 'Playwright MCP',
+  type: 'stdio',
+  command: 'npx',
+  env: {
+    NODE_ENV: 'development',
+    PWDEBUG: '0',
+    PLAYWRIGHT_HEADLESS: '1',
+  },
+  args: [
+    'playwright-mcp',
+    '--headless',
+    '--browser',
+    'chromium',
+    '--no-sandbox',
+    '--allowed-hosts',
+    '*',
+    '--user-agent',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+    '--isolated',
+  ],
+};
+
+const companyInfoSchema = {
+  format: {
+    type: 'json_schema' as const,
+    name: 'company_info',
+    schema: {
+      type: 'object',
+      properties: {
+        corporate_name: { type: 'string' },
+        established: { type: 'string' },
+        representative: { type: 'string' },
+      },
+      required: ['corporate_name', 'established', 'representative'],
+      additionalProperties: false,
+    },
+    strict: true,
+  },
+};
 
 const saveRecordTool: OpenAiTool = {
   type: 'function',
@@ -108,9 +148,7 @@ runIfApiKey('Gemini Agent (real API)', () => {
         expect(response.usage.totalTokens).toBeGreaterThan(0);
       }, 60000);
 
-      const runIfMcp = playwrightMcpServerUrl ? it : it.skip;
-
-      runIfMcp('handles an MCP tool call', async () => {
+      it('handles an MCP tool call', async () => {
         const response = await callGeminiAgent({
           endpoint,
           model,
@@ -119,33 +157,43 @@ runIfApiKey('Gemini Agent (real API)', () => {
             {
               role: 'user',
               content: [
-                'Use the MCP browser tools to open the page at this URL:',
+                'Use Playwright MCP browser tools to open the page at this URL:',
                 mcpTestUrl,
-                'Read a UUID from the page and reply with the UUID only.',
+                'After navigating, read the company overview, extract corporate_name, established, representative.',
+                'Use the original Japanese wording from the website. Do not translate.',
+                'Call save_record exactly once with key="company_profile" and value set to the JSON string of that data.',
+                'Do not call any tools after that.',
+                'Finally, reply with JSON only and include only those three fields.',
               ].join(' '),
             },
           ],
-          mcpServers: [
-            {
-              name: 'Playwright MCP',
-              type: 'streamable_http',
-              url: playwrightMcpServerUrl,
-              allowedTools: [
-                'browser_install',
-                'browser_navigate',
-                'browser_snapshot',
-              ],
-            },
-          ],
+          structuredOutput: companyInfoSchema,
+          config: { temperature: 0 },
+          mcpServers: [playwrightMcpServerConfig],
           isStream,
         });
 
-        const outputText = String(response.output);
-        expect(outputText).toMatch(uuidRegex);
+        const outputText = String(response.output).trim();
+        const parsed = parseJsonFromText<{
+          corporate_name?: string;
+          established?: string;
+          representative?: string;
+        }>(outputText);
+        const corporateName = normalizeSnippetValue(parsed.corporate_name);
+        const established = normalizeSnippetValue(parsed.established);
+        const representative = normalizeSnippetValue(parsed.representative);
+        expect(corporateName).toBe('Misclib合同会社');
+        expect(established).toBe('2019年12月17日');
+        expect(representative).toBe('今泉 諒平');
+        expect(Object.keys(parsed).sort()).toEqual([
+          'corporate_name',
+          'established',
+          'representative',
+        ]);
         expect(response.usage.totalTokens).toBeGreaterThan(0);
       }, 60000);
 
-      runIfMcp('handles local tools + MCP tools together', async () => {
+      it('handles local tools + MCP tools together', async () => {
         const db: Array<{ key: string; value: string }> = [];
         const handler = createDbHandler(db);
         const response = await callGeminiAgent({
@@ -158,40 +206,48 @@ runIfApiKey('Gemini Agent (real API)', () => {
               content: [
                 'Use MCP browser tools to open the page at this URL:',
                 mcpTestUrl,
-                'Extract a UUID from the page.',
-                'Then call save_record with key="mcp_uuid" and value set to that UUID.',
-                'Finally, reply with the UUID only.',
+                'Use MCP browser tools as needed, and use ONLY MCP tool outputs as your source.',
+                'From the company overview, extract corporate_name, established, representative.',
+                'Use the original Japanese wording from the website. Do not translate.',
+                'Include a short verbatim snippet from the MCP tool output that contains each value.',
+                'Call save_record with key="company_profile" and value set to the JSON string of that data.',
+                'Finally, reply with JSON only and include only those three fields.',
               ].join(' '),
             },
           ],
+          structuredOutput: companyInfoSchema,
+          config: { temperature: 0 },
           localTools: {
             tools: [saveRecordTool],
             handlers: new Map<string, LocalToolHandler>([
               ['save_record', handler],
             ]),
           },
-          mcpServers: [
-            {
-              name: 'Playwright MCP',
-              type: 'streamable_http',
-              url: playwrightMcpServerUrl,
-              allowedTools: [
-                'browser_install',
-                'browser_navigate',
-                'browser_snapshot',
-              ],
-            },
-          ],
+          mcpServers: [playwrightMcpServerConfig],
           isStream,
         });
 
         expect(db.length).toBe(1);
-        expect(db[0]?.key).toBe('mcp_uuid');
+        expect(db[0]?.key).toBe('company_profile');
         const savedValue = String(db[0]?.value ?? '');
-        expect(savedValue).toMatch(uuidRegex);
-        const outputText = String(response.output);
-        expect(outputText).toMatch(uuidRegex);
-        expect(outputText).toBe(savedValue);
+        const savedParsed = JSON.parse(savedValue) as {
+          corporate_name?: string;
+          established?: string;
+          representative?: string;
+        };
+        expect(savedParsed.corporate_name).toBe('Misclib合同会社');
+        expect(savedParsed.established).toBe('2019年12月17日');
+        expect(savedParsed.representative).toBe('今泉 諒平');
+
+        const outputText = String(response.output).trim();
+        const outputParsed = JSON.parse(outputText) as {
+          corporate_name?: string;
+          established?: string;
+          representative?: string;
+        };
+        expect(outputParsed.corporate_name).toBe(savedParsed.corporate_name);
+        expect(outputParsed.established).toBe(savedParsed.established);
+        expect(outputParsed.representative).toBe(savedParsed.representative);
         expect(response.usage.totalTokens).toBeGreaterThan(0);
       }, 60000);
     });

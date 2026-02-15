@@ -3,11 +3,9 @@
   "version": "0.6.8",
   "description": "Unified LLM interface (in-memory).",
   "type": "module",
-
   "main": "./dist/cjs/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
-
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -22,33 +20,31 @@
       "default": "./dist/tools/index.js"
     }
   },
-
   "files": [
     "dist",
     "README.md",
     "LICENSE"
   ],
-
   "sideEffects": false,
-
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "npm run clean && npm run build:esm && npm run build:cjs",
     "build:esm": "tsc -p tsconfig.esm.json",
     "build:cjs": "tsc -p tsconfig.cjs.json && node scripts/write-cjs-package.mjs",
-
     "lint": "eslint . --ext .ts,.tsx",
     "lint:fix": "eslint . --ext .ts,.tsx --fix",
     "prepublishOnly": "npm run build",
-
     "test": "vitest",
     "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage",
+    "test:mcp": "vitest tests/e2e/claude-agent-real.test.ts tests/e2e/gemini-agent-real.test.ts tests/e2e/responses-agent-real.test.ts tests/e2e/mcp-http-smoke.test.ts",
+    "test:mcp:local": "vitest tests/e2e/claude-agent-real.test.ts tests/e2e/gemini-agent-real.test.ts tests/e2e/responses-agent-real.test.ts",
+    "test:mcp:http": "vitest tests/e2e/mcp-http-smoke.test.ts",
     "test:responses": "vitest tests/unit/responses-agent.test.ts tests/e2e/responses-agent-real.test.ts",
     "test:gemini": "vitest tests/unit/gemini-agent.test.ts tests/e2e/gemini-agent-real.test.ts",
+    "test:claude": "vitest tests/unit/claude-agent.test.ts tests/e2e/claude-agent-real.test.ts",
     "script": "tsx"
   },
-
   "keywords": [
     "LLM",
     "AI",
@@ -63,12 +59,11 @@
     "DeepSeek",
     "Azure OpenAI"
   ],
-
   "author": "rhyizm",
   "license": "MIT",
-
   "devDependencies": {
     "@next/eslint-plugin-next": "^14.2.14",
+    "@playwright/mcp": "^0.0.68",
     "@types/debug": "^4.1.12",
     "@types/jest": "^29.5.12",
     "@types/node": "^20.12.12",
@@ -85,7 +80,6 @@
     "typescript": "^5.4.5",
     "vitest": "^3.2.4"
   },
-
   "dependencies": {
     "@anthropic-ai/sdk": "^0.53.0",
     "@azure/core-auth": "^1.9.0",
@@ -98,9 +92,7 @@
     "uuid": "^11.0.5",
     "zod": "^3.25.7"
   },
-
   "packageManager": "pnpm@10.15.0",
-
   "repository": {
     "type": "git",
     "url": "https://github.com/rhyizm/unified-llm.git"
@@ -109,11 +101,9 @@
   "bugs": {
     "url": "https://github.com/rhyizm/unified-llm/issues"
   },
-
   "publishConfig": {
     "access": "public"
   },
-
   "engines": {
     "node": ">=18.0.0"
   }
