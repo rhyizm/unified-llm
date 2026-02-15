@@ -1,6 +1,6 @@
 {
   "name": "@unified-llm/core",
-  "version": "0.6.8",
+  "version": "0.6.9",
   "description": "Unified LLM interface (in-memory).",
   "type": "module",
   "main": "./dist/cjs/index.js",
