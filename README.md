@@ -3,6 +3,89 @@
 [![MIT License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![npm version](https://badge.fury.io/js/%40unified-llm%2Fcore.svg)](https://badge.fury.io/js/%40unified-llm%2Fcore)
 
+> [!WARNING]
+> **This project is no longer maintained.** Development has ended with v0.6.9. There will be no new features, bug fixes, or security updates. Please don't use it in new projects, and see [Migration](#migration) if you already depend on it.
+>
+> **開発は v0.6.9 で終了しました。** 今後、機能追加・不具合修正・セキュリティ対応は行いません。新規での利用は避け、すでに利用中の方は [Migration](#migration) をご覧ください。
+
+## Migration
+
+Actively maintained TypeScript libraries now cover what this package set out to do:
+
+| Library | Good fit when you want |
+|---------|------------------------|
+| [AI SDK](https://ai-sdk.dev/docs) (`ai`) | The default choice: many providers, streaming, tool calling, structured output, and [MCP tools](https://ai-sdk.dev/cookbook/node/mcp-tools) |
+| [TanStack AI](https://tanstack.com/ai/latest) (`@tanstack/ai`) | To [switch providers between turns](https://tanstack.com/ai/latest/docs/advanced/runtime-adapter-switching) of a chat app |
+| [pi-ai](https://www.npmjs.com/package/@earendil-works/pi-ai) (`@earendil-works/pi-ai`) | A lower-level API with cross-provider handoffs and serializable context |
+
+### From `@unified-llm/core` to AI SDK
+
+| `@unified-llm/core` | AI SDK 7 |
+|---------------------|----------|
+| `client.chat()` | `generateText()` |
+| `client.stream()` | `streamText()` |
+| `defineTool()` | `tool()` |
+| `ResponseFormat` | `Output.object()` |
+| `callAgent()` | `generateText()` with `tools` and `stopWhen` |
+| `mcpServers` option | `createMCPClient()` from `@ai-sdk/mcp` |
+| `Thread` | A `ModelMessage[]` array that you keep and pass in |
+
+AI SDK 7 requires Node.js 22 or higher.
+
+```bash
+npm install ai @ai-sdk/openai @ai-sdk/anthropic zod
+```
+
+This example calls a tool with one provider, then continues the same conversation with another. Replace the model names with current ones.
+
+```typescript
+import { generateText, isStepCount, tool, type ModelMessage } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { anthropic } from '@ai-sdk/anthropic';
+import { z } from 'zod';
+
+const getWeather = tool({
+  description: 'Get current weather for a location',
+  inputSchema: z.object({ location: z.string() }),
+  execute: async ({ location }) => `Weather in ${location}: Sunny, 27°C`,
+});
+
+const messages: ModelMessage[] = [
+  { role: 'user', content: "What's the weather like in Tokyo?" },
+];
+
+const first = await generateText({
+  model: openai('your-openai-model'),
+  messages,
+  tools: { getWeather },
+  stopWhen: isStepCount(10),
+});
+
+// Continue the same conversation with another provider
+messages.push(...first.responseMessages, { role: 'user', content: 'And in Osaka?' });
+
+const second = await generateText({
+  model: anthropic('your-claude-model'),
+  messages,
+  tools: { getWeather },
+  stopWhen: isStepCount(10),
+});
+
+console.log(second.text);
+```
+
+### Known issues in v0.6.9
+
+These will not be fixed:
+
+- The default Anthropic model, `claude-3-haiku-20240307`, [has been retired](https://platform.claude.com/docs/en/about-claude/model-deprecations). Pass `model` explicitly. Other model names in the examples below may be retired too.
+- The Google provider in `LLMClient` depends on `@google/generative-ai`, which is [no longer supported](https://github.com/google-gemini/deprecated-generative-ai-js).
+- SQLite persistence and the methods `LLMClient.save()`, `fromSaved()`, `getConfig()`, `list()`, `update()`, and `delete()` described below are not included in this version.
+
+---
+
+The original documentation is kept below for reference.
+
 A simple way to manipulate multiple LLMs (OpenAI, Anthropic, Google Gemini, DeepSeek, Azure OpenAI, Ollama) with unified interface. 
 
 Why this matters:
